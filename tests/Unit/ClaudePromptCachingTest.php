@@ -205,3 +205,102 @@ it('returns and tracks cache reads and writes for streamMessages', function () {
     ]);
     expect($provider->tracked)->toBe([[10, 2, 3000, 150]]);
 });
+
+it('puts the tone of voice brief in a cached system block and keeps the message bare for text()', function () {
+    $provider = new CachingTestProvider();
+    $brief = rtrim(str_repeat('Schrijf warm en direct, zonder jargon. ', 40));
+
+    $provider->text('Genereer een meta-titel.', [
+        'tone_of_voice' => $brief,
+        'system' => 'Antwoord in het Frans.',
+        'cache' => true,
+    ]);
+
+    Http::assertSent(function ($request) use ($brief) {
+        $body = $request->data();
+
+        // Stable part first (brand rules + brief), with the breakpoint on it.
+        expect($body['system'])->toBeArray()->toHaveCount(2);
+        expect($body['system'][0]['text'])->toContain('## Globale regels')->toContain($brief);
+        expect($body['system'][0]['cache_control'])->toBe(['type' => 'ephemeral']);
+
+        // Caller's task-specific system prompt after the breakpoint.
+        expect($body['system'][1]['text'])->toBe('Antwoord in het Frans.');
+        expect($body['system'][1])->not->toHaveKey('cache_control');
+
+        // The message itself is untouched and carries no breakpoint.
+        expect($body['messages'])->toBe([['role' => 'user', 'content' => 'Genereer een meta-titel.']]);
+        expect($body)->not->toHaveKey('cache_control');
+
+        return true;
+    });
+});
+
+it('sends the brief inside the plain system string when cache is off', function () {
+    $provider = new CachingTestProvider();
+
+    $provider->text('Genereer een meta-titel.', ['tone_of_voice' => 'Warm en direct.', 'system' => 'Taak.']);
+
+    Http::assertSent(function ($request) {
+        $body = $request->data();
+
+        expect($body['system'])->toBeString()
+            ->toContain('## Globale regels')
+            ->toContain('Warm en direct.')
+            ->toContain('Taak.');
+        expect($body['messages'][0]['content'])->toBe('Genereer een meta-titel.');
+
+        return true;
+    });
+});
+
+it('does not add a cache breakpoint when there is no stable system part', function () {
+    $provider = new CachingTestProvider();
+
+    $provider->text('Hallo', ['disable_brand_rules' => true, 'system' => 'Taak.', 'cache' => true]);
+
+    Http::assertSent(function ($request) {
+        $body = $request->data();
+
+        expect($body['system'])->toBe([['type' => 'text', 'text' => 'Taak.']]);
+        expect($body)->not->toHaveKey('cache_control');
+
+        return true;
+    });
+});
+
+it('caches the stable system block for vision() too', function () {
+    $provider = new CachingTestProvider();
+
+    $provider->vision('Wat staat er op de foto?', base64_encode('x'), 'image/png', ['tone_of_voice' => 'Warm.', 'cache' => true]);
+
+    Http::assertSent(function ($request) {
+        $body = $request->data();
+
+        expect($body['system'][0]['cache_control'])->toBe(['type' => 'ephemeral']);
+        expect($body['system'][0]['text'])->toContain('Warm.');
+
+        return true;
+    });
+});
+
+it('tracks cache reads and writes for text()', function () {
+    Http::swap(new \Illuminate\Http\Client\Factory());
+    Http::fake([
+        'api.anthropic.com/*' => Http::response([
+            'content' => [['type' => 'text', 'text' => 'ok']],
+            'stop_reason' => 'end_turn',
+            'usage' => [
+                'input_tokens' => 10,
+                'output_tokens' => 2,
+                'cache_read_input_tokens' => 2800,
+                'cache_creation_input_tokens' => 0,
+            ],
+        ], 200),
+    ]);
+
+    $provider = new CachingTestProvider();
+    $provider->text('Hallo', ['tone_of_voice' => 'Warm.', 'cache' => true]);
+
+    expect($provider->tracked)->toBe([[10, 2, 2800, 0]]);
+});

@@ -125,10 +125,7 @@ class ClaudeProvider extends AiProvider
             $body['temperature'] = (float) $options['temperature'];
         }
 
-        $system = $this->buildSystemPrompt($options);
-        if ($system) {
-            $body['system'] = $system;
-        }
+        $body = $this->withSystem($body, $options);
 
         $log = AiLogger::begin('claude', 'vision', ['model' => $body['model'], 'prompt' => $body, 'options' => $options]);
 
@@ -144,8 +141,10 @@ class ClaudeProvider extends AiProvider
 
         if ($response->successful()) {
             $this->trackUsage(
-                $response->json('usage.input_tokens', 0),
-                $response->json('usage.output_tokens', 0),
+                (int) $response->json('usage.input_tokens', 0),
+                (int) $response->json('usage.output_tokens', 0),
+                (int) $response->json('usage.cache_read_input_tokens', 0),
+                (int) $response->json('usage.cache_creation_input_tokens', 0),
             );
             $log->model($response->json('model'))->usage($response->json('usage'))->response($response->json('content.0.text'))->succeed();
 
@@ -496,10 +495,7 @@ class ClaudeProvider extends AiProvider
      */
     protected function applyCacheControl(array $payload, bool|string $cache = true): array
     {
-        $cacheControl = ['type' => 'ephemeral'];
-        if ($cache === '1h') {
-            $cacheControl['ttl'] = '1h';
-        }
+        $cacheControl = $this->cacheControl($cache);
 
         if (! empty($payload['system'])) {
             if (is_string($payload['system'])) {
@@ -528,6 +524,58 @@ class ClaudeProvider extends AiProvider
         return $payload;
     }
 
+    protected function cacheControl(bool|string $cache = true): array
+    {
+        $cacheControl = ['type' => 'ephemeral'];
+        if ($cache === '1h') {
+            $cacheControl['ttl'] = '1h';
+        }
+
+        return $cacheControl;
+    }
+
+    /**
+     * Zet de system-prompt op een losse aanroep (text, json, vision).
+     *
+     * Zonder 'cache' gaat hij als één string mee. Met 'cache' aan wordt het
+     * stabiele deel (huisstijlregels en tone-of-voice brief, zie
+     * AiProvider::systemPromptParts()) een eigen blok met cache_control; de
+     * taak-specifieke system-prompt van de caller komt erachter, buiten het
+     * breakpoint. Het bericht zelf krijgt bewust geen breakpoint: bij losse
+     * aanroepen (500 meta-titels achter elkaar) wisselt het elke keer, en een
+     * breakpoint daar zou alleen de schrijfpremie van 1,25x kosten.
+     *
+     * Het stabiele blok moet boven het cache-minimum van het model uitkomen
+     * (1024 tokens voor Sonnet 4.6); de huisstijlregels alleen halen dat niet,
+     * met brief wel. Controleer met usage.cache_read_input_tokens in het
+     * AI-logboek.
+     */
+    protected function withSystem(array $body, array $options): array
+    {
+        if (empty($options['cache'])) {
+            $system = $this->buildSystemPrompt($options);
+            if ($system) {
+                $body['system'] = $system;
+            }
+
+            return $body;
+        }
+
+        $parts = $this->systemPromptParts($options);
+        $blocks = [];
+        if ($parts['stable'] !== '') {
+            $blocks[] = ['type' => 'text', 'text' => $parts['stable'], 'cache_control' => $this->cacheControl($options['cache'])];
+        }
+        if ($parts['task'] !== '') {
+            $blocks[] = ['type' => 'text', 'text' => $parts['task']];
+        }
+        if ($blocks !== []) {
+            $body['system'] = $blocks;
+        }
+
+        return $body;
+    }
+
     protected function request(string $prompt, array $options = []): ?string
     {
         $apiKey = $this->apiKey();
@@ -545,10 +593,7 @@ class ClaudeProvider extends AiProvider
             $body['temperature'] = (float) $options['temperature'];
         }
 
-        $system = $this->buildSystemPrompt($options);
-        if ($system) {
-            $body['system'] = $system;
-        }
+        $body = $this->withSystem($body, $options);
 
         $log = AiLogger::begin('claude', $options['log_kind'] ?? 'text', ['model' => $body['model'], 'prompt' => $this->promptForLog($body), 'options' => $options]);
 
@@ -564,8 +609,10 @@ class ClaudeProvider extends AiProvider
 
         if ($response->successful()) {
             $this->trackUsage(
-                $response->json('usage.input_tokens', 0),
-                $response->json('usage.output_tokens', 0),
+                (int) $response->json('usage.input_tokens', 0),
+                (int) $response->json('usage.output_tokens', 0),
+                (int) $response->json('usage.cache_read_input_tokens', 0),
+                (int) $response->json('usage.cache_creation_input_tokens', 0),
             );
             $log->model($response->json('model'))->usage($response->json('usage'))->response($response->json('content.0.text'))->succeed();
 

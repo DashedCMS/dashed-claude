@@ -2,6 +2,15 @@
 
 All notable changes to `dashed-claude` will be documented in this file.
 
+## v4.6.0 - 2026-10-21
+
+### Added
+- **Prompt caching voor losse aanroepen.** `text()`, `json()` en `vision()` zetten met `'cache' => true` het stabiele deel van de system-prompt (huisstijlregels en tone-of-voice brief, zie `AiProvider::systemPromptParts()` in dashed-ai 4.8) als eigen blok met `cache_control` vóór de taak-specifieke `system` van de caller. Het bericht zelf krijgt geen breakpoint: bij een reeks losse aanroepen wisselt het elke keer en zou alleen de schrijfpremie van 1,25x overblijven. Met de brief erin zit het blok ruim boven het cache-minimum van Sonnet 4.6 (1024 tokens); zonder brief komt er geen breakpoint.
+- `text()`, `json()` en `vision()` tellen `cache_read_input_tokens` en `cache_creation_input_tokens` nu ook mee in het verbruik (`trackUsage()`), net als `messages()`.
+
+### Changed
+- Vereist `dashed/dashed-ai` ^4.8 (voor `systemPromptParts()`).
+
 ## v4.5.0 - 2026-10-19
 
 ### Added
