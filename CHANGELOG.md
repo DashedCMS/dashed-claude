@@ -2,6 +2,10 @@
 
 All notable changes to `dashed-claude` will be documented in this file.
 
+## v4.6.0 - 2026-12-01
+
+- Met de cache aan worden merkregels en tone-of-voice een eigen systeemblok met `cache_control`, vóór de taakprompt van de aanroeper, ook bij tekst-, json- en vision-aanroepen. Cache-tokens worden daar nu ook bijgehouden. Vereist dashed-ai ^4.8.
+
 ## v4.6.0 - 2026-10-21
 
 ### Added
