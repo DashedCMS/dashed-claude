@@ -125,6 +125,10 @@ class ClaudeProvider extends AiProvider
             $body['temperature'] = (float) $options['temperature'];
         }
 
+        if (isset($options['effort'])) {
+            $body['output_config'] = array_merge($body['output_config'] ?? [], ['effort' => (string) $options['effort']]);
+        }
+
         $body = $this->withSystem($body, $options);
 
         $log = AiLogger::begin('claude', 'vision', ['model' => $body['model'], 'prompt' => $body, 'options' => $options]);
@@ -146,9 +150,9 @@ class ClaudeProvider extends AiProvider
                 (int) $response->json('usage.cache_read_input_tokens', 0),
                 (int) $response->json('usage.cache_creation_input_tokens', 0),
             );
-            $log->model($response->json('model'))->usage($response->json('usage'))->response($response->json('content.0.text'))->succeed();
+            $log->model($response->json('model'))->usage($response->json('usage'))->response(self::answerText($response->json('content')))->succeed();
 
-            return $response->json('content.0.text');
+            return self::answerText($response->json('content'));
         }
 
         $log->fail('HTTP ' . $response->status() . ' ' . ($response->json('error.message') ?? ''));
@@ -183,6 +187,10 @@ class ClaudeProvider extends AiProvider
         }
         if (isset($options['temperature'])) {
             $payload['temperature'] = $options['temperature'];
+        }
+
+        if (isset($options['effort'])) {
+            $payload['output_config'] = array_merge($payload['output_config'] ?? [], ['effort' => (string) $options['effort']]);
         }
         if (! empty($options['cache'])) {
             $payload = $this->applyCacheControl($payload, $options['cache']);
@@ -452,6 +460,24 @@ class ClaudeProvider extends AiProvider
         ];
     }
 
+    /**
+     * The text of the answer. Claude 5 models can put a thinking block first, so content.0.text is null there:
+     * join every text block instead.
+     */
+    public static function answerText(mixed $content): ?string
+    {
+        if (! is_array($content)) {
+            return null;
+        }
+
+        $text = collect($content)
+            ->filter(fn ($block) => is_array($block) && ($block['type'] ?? null) === 'text' && is_string($block['text'] ?? null))
+            ->pluck('text')
+            ->implode('');
+
+        return $text === '' ? null : $text;
+    }
+
     protected function apiKey(): ?string
     {
         return Customsetting::get('claude_api_key');
@@ -593,6 +619,10 @@ class ClaudeProvider extends AiProvider
             $body['temperature'] = (float) $options['temperature'];
         }
 
+        if (isset($options['effort'])) {
+            $body['output_config'] = array_merge($body['output_config'] ?? [], ['effort' => (string) $options['effort']]);
+        }
+
         $body = $this->withSystem($body, $options);
 
         $log = AiLogger::begin('claude', $options['log_kind'] ?? 'text', ['model' => $body['model'], 'prompt' => $this->promptForLog($body), 'options' => $options]);
@@ -614,9 +644,9 @@ class ClaudeProvider extends AiProvider
                 (int) $response->json('usage.cache_read_input_tokens', 0),
                 (int) $response->json('usage.cache_creation_input_tokens', 0),
             );
-            $log->model($response->json('model'))->usage($response->json('usage'))->response($response->json('content.0.text'))->succeed();
+            $log->model($response->json('model'))->usage($response->json('usage'))->response(self::answerText($response->json('content')))->succeed();
 
-            return $response->json('content.0.text');
+            return self::answerText($response->json('content'));
         }
 
         $errorMessage = $response->json('error.message') ?? $response->body();

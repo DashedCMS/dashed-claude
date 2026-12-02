@@ -2,6 +2,11 @@
 
 All notable changes to `dashed-claude` will be documented in this file.
 
+## v4.7.0 - 2026-12-02
+
+- Fix: Claude 5-modellen zetten een (leeg) thinking-blok vóór het antwoord, waardoor `vision()` en `text()` `content.0.text` lazen en null teruggaven. Nu worden alle text-blokken samengevoegd (`ClaudeProvider::answerText()`).
+- Nieuw: optie `effort` (`low`|`medium`|`high`|...) wordt als `output_config.effort` meegestuurd bij `vision()`, `text()` en `messages()`.
+
 ## v4.6.0 - 2026-12-01
 
 - Met de cache aan worden merkregels en tone-of-voice een eigen systeemblok met `cache_control`, vóór de taakprompt van de aanroeper, ook bij tekst-, json- en vision-aanroepen. Cache-tokens worden daar nu ook bijgehouden. Vereist dashed-ai ^4.8.

@@ -304,3 +304,18 @@ it('tracks cache reads and writes for text()', function () {
 
     expect($provider->tracked)->toBe([[10, 2, 2800, 0]]);
 });
+
+it('sends effort as output_config and reads the text after a thinking block in vision', function () {
+    Http::fake([
+        'api.anthropic.com/*' => Http::response([
+            'content' => [['type' => 'thinking', 'thinking' => '', 'signature' => 'x'], ['type' => 'text', 'text' => '{"status":"ok"}']],
+            'stop_reason' => 'end_turn',
+            'usage' => ['input_tokens' => 10, 'output_tokens' => 2],
+        ], 200),
+    ]);
+
+    $antwoord = (new CachingTestProvider())->vision('Kijk', base64_encode('x'), 'image/jpeg', ['effort' => 'low']);
+
+    expect($antwoord)->toBe('{"status":"ok"}');
+    Http::assertSent(fn ($request) => $request->data()['output_config'] === ['effort' => 'low']);
+});
